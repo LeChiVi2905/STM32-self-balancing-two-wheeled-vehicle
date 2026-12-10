@@ -1,0 +1,42 @@
+# STM32 / CMake build artifacts
+XE_CAN_BANG/build/
+*.o
+*.d
+*.elf
+*.bin
+*.hex
+*.map
+*.lst
+
+# Visual Studio (GUI_XeCanBang_Cpp)
+.vs/
+**/x64/
+**/Debug/
+**/Release/
+GUI_XeCanBang_Cpp/GUI_XeCa.4A5D93B7/
+*.vcxproj.user
+*.pdb
+*.ipch
+*.db
+*.obj
+*.tlog
+*.idb
+*.ilk
+*.lastbuildstate
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# MATLAB / Simulink cache
+*.slxc
+slprj/
+*.asv
+
+# IDE & OS
+.vscode/
+Thumbs.db
+.DS_Store
+~$*.docx

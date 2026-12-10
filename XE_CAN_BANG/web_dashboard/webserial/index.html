@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bảng điều khiển xe cân bằng</title>
+  <link rel="stylesheet" href="style.css?v=20261201b">
+  <script src="../frontend/js/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>XE CÂN BẰNG · BẢNG ĐIỀU KHIỂN</h1>
+      <div class="sub">USB CDC · Web Serial · lệnh firmware trực tiếp</div>
+    </div>
+    <div class="top-actions">
+      <span id="connPill" class="pill off">Chưa kết nối</span>
+      <span id="modePill" class="pill">—</span>
+      <button id="btnConnect" class="btn primary">Kết nối COM</button>
+      <button id="btnDisarmTop" class="btn danger big" title="Phím Space hoặc Esc">DISARM</button>
+    </div>
+  </header>
+
+  <div id="unsupported" class="banner hidden">
+    Trình duyệt này không hỗ trợ Web Serial. Mở trang bằng Chrome hoặc Edge trên máy tính.
+  </div>
+  <div id="faultBanner" class="banner danger hidden"></div>
+
+  <main class="grid">
+    <!-- Trạng thái -->
+    <section class="card span2">
+      <div class="card-head">
+        <h2>Trạng thái</h2>
+        <label class="inline"><input type="checkbox" id="autoStatus" checked> Tự cập nhật mỗi 1 s</label>
+      </div>
+      <div class="stats">
+        <div class="stat"><span class="k">Chế độ</span><span class="v" id="sMode">—</span></div>
+        <div class="stat"><span class="k">cfg / cal</span><span class="v" id="sCfgCal">—</span></div>
+        <div class="stat"><span class="k">Lỗi</span><span class="v" id="sFault">—</span></div>
+        <div class="stat"><span class="k">IMU</span><span class="v" id="sImu">—</span></div>
+        <div class="stat"><span class="k">pitch (mrad)</span><span class="v" id="sPitch">—</span></div>
+        <div class="stat"><span class="k">ref (mrad)</span><span class="v" id="sRef">—</span></div>
+        <div class="stat"><span class="k">x / đích (mm)</span><span class="v" id="sX">—</span></div>
+        <div class="stat"><span class="k">duty (‰)</span><span class="v" id="sDuty">—</span></div>
+        <div class="stat"><span class="k">encoder T, P</span><span class="v" id="sEnc">—</span></div>
+        <div class="stat"><span class="k">accel (mg)</span><span class="v" id="sAcc">—</span></div>
+        <div class="stat"><span class="k">gyro (0,1 °/s)</span><span class="v" id="sGyro">—</span></div>
+        <div class="stat"><span class="k">mẫu / lỗi SPI</span><span class="v" id="sSamples">—</span></div>
+      </div>
+    </section>
+
+    <!-- Điều khiển chính -->
+    <section class="card">
+      <h2>Vận hành</h2>
+      <div class="btn-row">
+        <button class="btn" data-cmd="cal">cal</button>
+        <button class="btn ok" data-cmd="arm">arm</button>
+        <button class="btn danger" data-cmd="disarm">disarm</button>
+        <button class="btn" data-cmd="stop">stop (giữ vị trí)</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn" data-cmd="status">status</button>
+        <button class="btn" data-cmd="trip">trip</button>
+        <button class="btn" id="btnLog">Bật log</button>
+        <button class="btn ok" data-cmd="auto on">auto on</button>
+        <button class="btn" data-cmd="auto off">auto off</button>
+      </div>
+      <p class="hint">Trình tự: đỡ xe ở góc cân bằng, <b>cal</b>, chờ cal=1, <b>arm</b>, thả dần. Sau 2–3 s gửi <b>stop</b> để giữ vị trí. Space hoặc Esc = disarm.</p>
+    </section>
+
+    <section class="card">
+      <h2>Di chuyển</h2>
+      <div class="btn-row">
+        <button class="btn" data-move="-200">Lùi 200</button>
+        <button class="btn" data-move="-100">Lùi 100</button>
+        <button class="btn" data-move="100">Tiến 100</button>
+        <button class="btn" data-move="200">Tiến 200</button>
+      </div>
+      <div class="form-row">
+        <label>Quãng đường (mm)<input type="number" id="moveMm" value="200" min="-1000" max="1000" step="10"></label>
+        <button class="btn" id="btnMove">move</button>
+      </div>
+      <p class="hint">Chỉ chạy khi đang armed. Miền −1000…1000 mm.</p>
+    </section>
+
+    <!-- Tune -->
+    <section class="card">
+      <div class="card-head"><h2>Gain vòng góc (tune)</h2><button class="btn small" data-cmd="tune">Đọc</button></div>
+      <div class="form-grid">
+        <label>Gain sai số<input type="number" id="tErr" value="8" step="0.5" min="0.1" max="30"></label>
+        <label>Gain tốc độ<input type="number" id="tRate" value="0.6" step="0.1" min="0.1" max="5"></label>
+        <label>Trần duty (‰)<input type="number" id="tDuty" value="650" step="50" min="50" max="800"></label>
+        <label>Vùng chết (‰)<input type="number" id="tDead" value="0" step="5" min="0" max="200"></label>
+      </div>
+      <div class="btn-row">
+        <button class="btn primary" id="btnTune">Gửi tune</button>
+        <span class="muted" id="tuneNow">—</span>
+      </div>
+      <p class="hint">Chỉ nhận khi idle hoặc fault. Giá trị mất khi reset board.</p>
+    </section>
+
+    <!-- Position loop -->
+    <section class="card">
+      <div class="card-head"><h2>Vòng vị trí (ptune)</h2><button class="btn small" data-cmd="ptune">Đọc</button></div>
+      <div class="form-grid three">
+        <label>Gain sai số<input type="number" id="pErr" value="2" step="0.5" min="0" max="20"></label>
+        <label>Gain vận tốc<input type="number" id="pRate" value="4" step="0.5" min="0" max="20"></label>
+        <label>Góc tối đa (mrad)<input type="number" id="pOut" value="60" step="5" min="0" max="87"></label>
+      </div>
+      <div class="btn-row">
+        <button class="btn primary" id="btnPtune">Gửi ptune</button>
+        <span class="muted" id="ptuneNow">—</span>
+      </div>
+      <p class="hint">Gửi được cả khi đang armed. Giữ vị trí bật ngay khi arm. Xe lắc tới lui chậm quanh chỗ cũ: tăng gain vận tốc. Xe trôi xa mới quay về: tăng gain sai số.</p>
+    </section>
+
+    <!-- Trim -->
+    <section class="card">
+      <div class="card-head"><h2>Góc cân bằng (trim)</h2><button class="btn small" data-cmd="trim">Đọc</button></div>
+      <div class="trim-row">
+        <button class="btn" data-trim="-10">−10</button>
+        <button class="btn" data-trim="-5">−5</button>
+        <input type="number" id="trimMrad" value="10" min="-87" max="87" step="1">
+        <button class="btn" data-trim="5">+5</button>
+        <button class="btn" data-trim="10">+10</button>
+        <button class="btn primary" id="btnTrim">Gửi</button>
+      </div>
+      <p class="hint">Đơn vị mrad, −87…87. Khi armed mỗi lần đổi tối đa 20. Xe trôi lùi thì tăng, trôi tới thì giảm.</p>
+    </section>
+
+    <!-- Lần ngắt -->
+    <section class="card">
+      <h2>Lần ngắt gần nhất</h2>
+      <div class="stats compact">
+        <div class="stat"><span class="k">Lý do</span><span class="v" id="rReason">—</span></div>
+        <div class="stat"><span class="k">Sau arm (ms)</span><span class="v" id="rAfter">—</span></div>
+        <div class="stat"><span class="k">pitch / ref</span><span class="v" id="rPitch">—</span></div>
+        <div class="stat"><span class="k">rate (mrad/s)</span><span class="v" id="rRate">—</span></div>
+        <div class="stat"><span class="k">duty / đỉnh / trần</span><span class="v" id="rDuty">—</span></div>
+        <div class="stat"><span class="k">x (mm) / v (mm/s)</span><span class="v" id="rX">—</span></div>
+      </div>
+    </section>
+
+    <!-- Jog -->
+    <section class="card">
+      <h2>Thử motor (jog, kê bánh)</h2>
+      <div class="form-grid three">
+        <label>PWM trái (‰)<input type="number" id="jL" value="100" min="-300" max="300" step="10"></label>
+        <label>PWM phải (‰)<input type="number" id="jR" value="100" min="-300" max="300" step="10"></label>
+        <label>Thời gian (s)<input type="number" id="jS" value="2" min="1" max="10" step="1"></label>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="btnJog">jog</button>
+        <button class="btn danger" data-cmd="stop">Dừng</button>
+      </div>
+      <p class="hint">Chỉ khi idle. jog xóa hiệu chuẩn, cần cal lại trước khi arm.</p>
+    </section>
+
+    <!-- Đồ thị -->
+    <section class="card span2">
+      <div class="card-head">
+        <h2>Đồ thị log (20 ms/mẫu)</h2>
+        <div class="btn-row tight">
+          <button class="btn small" id="btnPause">Tạm dừng</button>
+          <button class="btn small" id="btnClear">Xóa</button>
+          <button class="btn small" id="btnCsv">Tải CSV</button>
+          <span class="muted" id="logCount">0 mẫu</span>
+        </div>
+      </div>
+      <div class="charts">
+        <div class="chart-box"><canvas id="cPitch"></canvas></div>
+        <div class="chart-box"><canvas id="cRate"></canvas></div>
+        <div class="chart-box"><canvas id="cDuty"></canvas></div>
+        <div class="chart-box"><canvas id="cX"></canvas></div>
+      </div>
+    </section>
+
+    <!-- Terminal -->
+    <section class="card span2">
+      <div class="card-head">
+        <h2>Terminal</h2>
+        <label class="inline"><input type="checkbox" id="showL"> Hiện dòng log L</label>
+      </div>
+      <pre id="term" class="term"></pre>
+      <form id="cmdForm" class="cmd-row">
+        <input id="cmdInput" type="text" placeholder="Gõ lệnh rồi Enter (mũi tên lên/xuống: lịch sử)" autocomplete="off" spellcheck="false">
+        <button class="btn primary" type="submit">Gửi</button>
+      </form>
+    </section>
+  </main>
+
+  <script src="app.js?v=20261201b"></script>
+</body>
+</html>

@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Giám sát Xe Hai Bánh Tự Cân Bằng STM32F411</title>
+  <link rel="stylesheet" href="css/style.css">
+  <!-- Chart.js chạy hoàn toàn offline từ thư mục js/ -->
+  <script src="js/chart.umd.min.js"></script>
+</head>
+<body>
+
+  <!-- ================= HEADER CHÍNH ================= -->
+  <header class="header-bar">
+    <div class="brand-section">
+      <button id="btnToggleSidebar" class="mobile-menu-btn" aria-label="Mở/Đóng menu điều hướng">
+        Menu
+      </button>
+      <div class="brand-badge">MCU</div>
+      <div class="brand-text">
+        <h1>GIÁM SÁT XE HAI BÁNH TỰ CÂN BẰNG</h1>
+        <div class="subtitle">STM32F411 BlackPill · ICM-20948 · Dual DRV8871 · 2 Vòng Cascade</div>
+      </div>
+    </div>
+
+    <!-- 3 Chế độ hoạt động (Luôn nhìn thấy) -->
+    <div class="mode-container" role="radiogroup" aria-label="Chọn chế độ hoạt động">
+      <button id="btnModeDemo" class="mode-btn mode-demo active" title="Dữ liệu mẫu biến thiên thời gian để thử giao diện">
+        Demo
+      </button>
+      <button id="btnModeManual" class="mode-btn mode-manual" title="Nhập tay mẫu thử hoặc phát lại chuỗi">
+        Nhập tay
+      </button>
+      <button id="btnModeReal" class="mode-btn mode-real" title="Dữ liệu nhận từ phần cứng STM32 thật">
+        Thiết bị thực
+      </button>
+    </div>
+
+    <!-- Nhãn trạng thái chế độ nổi bật (Không dùng emoji) -->
+    <div id="modeIndicator" class="mode-badge-indicator demo">
+      CHẾ ĐỘ DEMO: PHÁT DỮ LIỆU MẪU
+    </div>
+
+    <!-- Trạng thái kết nối nhanh -->
+    <div class="header-actions">
+      <div class="status-pill" title="Trạng thái WebSocket Hub nội bộ">
+        <span id="wsStatusDot" class="status-dot disconnected"></span>
+        <span id="wsStatusText">Hub: Offline</span>
+      </div>
+      <div class="status-pill" title="Trạng thái Cổng Serial STM32">
+        <span id="serialStatusDot" class="status-dot disconnected"></span>
+        <span id="serialStatusText">Serial: Đã ngắt</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ================= BỐ CỤC CHÍNH (SIDEBAR + MAIN CONTENT) ================= -->
+  <div class="app-layout">
+
+    <!-- ================= SIDEBAR ĐIỀU HƯỚNG BÊN TRÁI ================= -->
+    <aside id="sidebarNav" class="sidebar-nav">
+      <div class="sidebar-header">ĐIỀU HƯỚNG</div>
+      <nav class="sidebar-menu" role="tablist">
+        <button class="nav-item active" data-tab="tabOverview" role="tab" tabindex="0">
+          Tổng quan
+        </button>
+        <button class="nav-item" data-tab="tabCharts" role="tab" tabindex="0">
+          Đồ thị thời gian thực
+        </button>
+        <button class="nav-item" data-tab="tabConfig" role="tab" tabindex="0">
+          Cấu hình & Tham số
+        </button>
+        <button class="nav-item" data-tab="tabManual" role="tab" tabindex="0">
+          Mẫu thử & Nhập tay
+        </button>
+        <button class="nav-item" data-tab="tabConn" role="tab" tabindex="0">
+          Kết nối & Nhật ký
+        </button>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="sidebar-footer-title">Bảo mật cục bộ</div>
+        <div class="sidebar-footer-text">Chỉ bind 127.0.0.1</div>
+      </div>
+    </aside>
+
+    <!-- ================= KHU VỰC NỘI DUNG CHÍNH ================= -->
+    <main class="main-content">
+
+      <!-- Cảnh báo chế độ Thiết bị thực khi chưa có dữ liệu hoặc dữ liệu cũ -->
+      <div id="realModeNoDataBanner" class="alert-banner danger" style="display: none;">
+        <div>
+          <strong>Chưa có dữ liệu từ STM32.</strong> Giao diện tuân thủ quy tắc nghiêm ngặt: Tuyệt đối không tự điền số giả khi chưa nhận được dữ liệu thực từ phần cứng. Vui lòng mở cổng COM tại mục <em>Kết nối & Nhật ký</em> hoặc chuyển sang chế độ <em>Demo / Nhập tay</em> để kiểm tra.
+        </div>
+      </div>
+
+      <!-- ================= TAB 1: TỔNG QUAN ================= -->
+      <!-- Đã bỏ 4 thẻ: v_cmd, fault_code, vbus, motor_curr. Còn 12 thẻ sắp xếp liền mạch -->
+      <section id="tabOverview" class="tab-pane active" role="tabpanel">
+        <div class="cards-grid">
+
+          <!-- 1. Góc nghiêng thực theta -->
+          <div class="telemetry-card">
+            <div class="card-top">
+              <span class="card-title">Góc nghiêng thực (θ)</span>
+              <span id="badge_theta" class="card-badge badge-demo card-source-badge">Giả lập</span>
+            </div>
+            <div class="card-body">
+              <span id="val_theta" class="card-value">—</span>
+              <span class="card-unit">rad / độ</span>
+            </div>
+            <div id="sub_theta" class="card-subtext">Ước lượng góc nghiêng</div>
+          </div>
+
+          <!-- 2. Góc đặt theta_ref -->
+          <div class="telemetry-card">
+            <div class="card-top">
+              <span class="card-title">Góc đặt (θ_ref)</span>
+              <span id="badge_theta_ref" class="card-badge badge-demo card-source-badge">Giả lập</span>
+            </div>
+            <div class="card-body">
+              <span id="val_theta_ref" class="card-value">—</span>
+              <span class="card-unit">rad / độ</span>
+            </div>
+            <div id="sub_theta_ref" class="card-subtext">Đầu ra vòng vị trí</div>
+          </div>
+
+          <!-- 3. Tốc độ nghiêng omega -->
+          <div class="telemetry-card">
+            <div class="card-top">
+              <span class="card-title">Tốc độ nghiêng (ω)</span>
+              <span id="badge_omega" class="card-badge badge-demo card-source-badge">Giả lập</span>
+            </div>
+            <div class="card-body">
+              <span id="val_omega" class="card-value">—</span>
+              <span class="card-unit">rad/s</span>
+            </div>
+            <div id="sub_omega" class="card-subtext">Trục gyro song song trục bánh</div>
+          </div>
+
+          <!-- 4. Vị trí x -->
+          <div class="telemetry-card">
+            <div class="card-top">
+              <span class="card-title">Vị trí xe (x)</span>
+              <span id="badge_x" class="card-badge badge-demo card-source-badge">Giả lập</span>
+            </div>
+            <div class="card-body">
+              <span id="val_x" class="card-value">—</span>
+              <span class="card-unit">m</span>
+            </div>
+            <div id="sub_x" class="card-subtext">Quy đổi từ encoder 2 bánh</div>
+          </div>
+
+          <!-- 5. Vị trí đặt x_ref -->
+          <div class="telemetry-card">
+            <div class="card-top">
+              <span class="card-title">Vị trí đặt (x_ref)</span>
+              <span id="badge_x_ref" class="card-badge badge-manual card-source-badge">Tham chiếu</span>
+            </div>
+            <div class="card-body">
+              <span id="val_x_ref" class="card-value">—</span>
+              <span class="card-unit">m</span>
+            </div>
+            <div id="sub_x_ref" class="card-subtext">Tham chiếu tịnh tiến</div>
+          </div>
+
+          <!-- 6. Vận tốc tịnh tiến vx -->
+          <div class="telemetry-card">
+            <div class="card-top">
+              <span class="card-title">Vận tốc tịnh tiến (vx)</span>
+              <span id="badge_vx" class="card-badge badge-demo card-source-badge">Giả lập</span>
+            </div>
+            <div class="card-body">
+              <span id="val_vx" class="card-value">—</span>
+              <span class="card-unit">m/s</span>
+            </div>
+            <div id="sub_vx" class="card-subtext">Đạo hàm vị trí Δx/Δt</div>
+          </div>
+
+          <!-- 7. Motor Trái (Direction & Duty) -->
+          <div class="telemetry-card">
+            <div class="card-top">
+              <span class="card-title">Động cơ Trái</span>
+              <span id="badge_motor_l" class="card-badge badge-demo card-source-badge">Giả lập</span>
+            </div>
+            <div class="card-body">
+              <span id="val_motor_l" class="card-value">—</span>
+              <span class="card-unit">%</span>
+            </div>
+            <div id="sub_motor_l" class="card-subtext">TIM4_CH1/CH2 (PB6/PB7)</div>
+          </div>
+
+          <!-- 8. Motor Phải (Direction & Duty) -->
+          <div class="telemetry-card">
+            <div class="card-top">
+              <span class="card-title">Động cơ Phải</span>
+              <span id="badge_motor_r" class="card-badge badge-demo card-source-badge">Giả lập</span>
+            </div>
+            <div class="card-body">
+              <span id="val_motor_r" class="card-value">—</span>
+              <span class="card-unit">%</span>
+            </div>
+            <div id="sub_motor_r" class="card-subtext">TIM4_CH3/CH4 (PB8/PB9)</div>
+          </div>
+
+          <!-- 9. Trạng thái IMU ICM-20948 -->
+          <div class="telemetry-card">
+            <div class="card-top">
+              <span class="card-title">Trạng thái IMU</span>
+              <span id="badge_imu" class="card-badge badge-mcu card-source-badge">Đo từ MCU</span>
+            </div>
+            <div class="card-body">
+              <span id="val_imu_status" class="card-value">—</span>
+              <span class="card-unit">SPI1</span>
+            </div>
+            <div id="sub_imu" class="card-subtext">WHO_AM_I dự kiến: 0xEA</div>
+          </div>
+
+          <!-- 10. Trạng thái Xe (Run State) -->
+          <div class="telemetry-card">
+            <div class="card-top">
+              <span class="card-title">Trạng thái xe</span>
+              <span id="badge_run_state" class="card-badge badge-calc card-source-badge">Trạng thái</span>
+            </div>
+            <div class="card-body">
+              <span id="val_run_state" class="card-value">—</span>
+              <span class="card-unit">FSM</span>
+            </div>
+            <div id="sub_run_state" class="card-subtext">IDLE / RUN / FALLEN / FAULT</div>
+          </div>
+
+          <!-- 11. Encoder Trái (64-bit safe) -->
+          <div class="telemetry-card">
+            <div class="card-top">
+              <span class="card-title">Encoder Trái (TIM2)</span>
+              <span id="badge_enc_l" class="card-badge badge-mcu card-source-badge">Đo từ MCU</span>
+            </div>
+            <div class="card-body">
+              <span id="val_enc_l" class="card-value">—</span>
+              <span class="card-unit">count</span>
+            </div>
+            <div id="sub_enc_l" class="card-subtext">Chân PA0/PA1 · Chế độ TI12 x4</div>
+          </div>
+
+          <!-- 12. Encoder Phải (64-bit safe) -->
+          <div class="telemetry-card">
+            <div class="card-top">
+              <span class="card-title">Encoder Phải (TIM3)</span>
+              <span id="badge_enc_r" class="card-badge badge-mcu card-source-badge">Đo từ MCU</span>
+            </div>
+            <div class="card-body">
+              <span id="val_enc_r" class="card-value">—</span>
+              <span class="card-unit">count</span>
+            </div>
+            <div id="sub_enc_r" class="card-subtext">Chân PA6/PA7 · Chế độ TI12 x4</div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ================= TAB 2: ĐỒ THỊ THỜI GIAN THỰC ================= -->
+      <section id="tabCharts" class="tab-pane" role="tabpanel">
+
+        <!-- Bảng chọn checkbox / multi-select đồ thị hiển thị -->
+        <div class="chart-selector-panel">
+          <div class="selector-header">
+            <span class="selector-title">CHỌN ĐỒ THỊ HIỂN THỊ</span>
+            <div class="selector-actions">
+              <button id="btnSelectAllCharts" class="btn-xs">Chọn tất cả</button>
+              <button id="btnDeselectAllCharts" class="btn-xs">Bỏ chọn</button>
+              <button id="btnResetDefaultCharts" class="btn-xs">Khôi phục mặc định</button>
+            </div>
+          </div>
+
+          <div class="selector-groups">
+            <div class="selector-group">
+              <div class="group-label">Cân bằng:</div>
+              <label class="chk-label"><input type="checkbox" class="chk-chart" data-chart="canvasTheta"> Góc θ & θ_ref</label>
+              <label class="chk-label"><input type="checkbox" class="chk-chart" data-chart="canvasOmega"> Tốc độ nghiêng ω</label>
+            </div>
+
+            <div class="selector-group">
+              <div class="group-label">Vị trí:</div>
+              <label class="chk-label"><input type="checkbox" class="chk-chart" data-chart="canvasPosition"> Vị trí x & x_ref</label>
+              <label class="chk-label"><input type="checkbox" class="chk-chart" data-chart="canvasSpeed"> Vận tốc xe vx & tốc độ bánh</label>
+            </div>
+
+            <div class="selector-group">
+              <div class="group-label">Điều khiển:</div>
+              <label class="chk-label"><input type="checkbox" class="chk-chart" data-chart="canvasErrors"> Sai số ex & eθ (2 trục y)</label>
+              <label class="chk-label"><input type="checkbox" class="chk-chart" data-chart="canvasVoltage"> Lệnh điện áp v_cmd</label>
+              <label class="chk-label"><input type="checkbox" class="chk-chart" data-chart="canvasDuty"> Duty PWM & Bão hòa</label>
+            </div>
+
+            <div class="selector-group">
+              <div class="group-label">Cảm biến:</div>
+              <label class="chk-label"><input type="checkbox" class="chk-chart" data-chart="canvasAccel"> Gia tốc 3 trục</label>
+              <label class="chk-label"><input type="checkbox" class="chk-chart" data-chart="canvasGyro"> Gyro 3 trục</label>
+              <label class="chk-label"><input type="checkbox" class="chk-chart" data-chart="canvasEnc"> Delta xung Encoder</label>
+              <label class="chk-label"><input type="checkbox" class="chk-chart" data-chart="canvasEncCount"> Số đếm Encoder (count)</label>
+            </div>
+
+            <div class="selector-group">
+              <div class="group-label">Chẩn đoán:</div>
+              <label class="chk-label"><input type="checkbox" class="chk-chart" data-chart="canvasHealth"> Tuổi mẫu IMU & Lỗi SPI (2 trục y)</label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Toolbar điều khiển đồ thị & Zoom -->
+        <div class="chart-toolbar">
+          <div class="toolbar-group">
+            <button id="btnChartPause" class="btn-action">
+              Tạm dừng đồ thị
+            </button>
+            <button id="btnChartClear" class="btn-action">
+              Xóa lịch sử
+            </button>
+          </div>
+
+          <!-- Bộ điều khiển Zoom -->
+          <div class="toolbar-group">
+            <span class="toolbar-label">Thu phóng (Zoom):</span>
+            <div class="btn-group">
+              <button id="btnZoomIn" class="btn-group-item" title="Phóng to theo trục thời gian (+25%)">Zoom In (+)</button>
+              <button id="btnZoomOut" class="btn-group-item" title="Thu nhỏ theo trục thời gian (-25%)">Zoom Out (-)</button>
+              <button id="btnZoomReset" class="btn-group-item" title="Đặt lại mức thu phóng theo cửa sổ">Reset Zoom</button>
+            </div>
+          </div>
+
+          <!-- Cửa sổ thời gian thực tế -->
+          <div class="toolbar-group">
+            <span class="toolbar-label">Cửa sổ thời gian:</span>
+            <div class="btn-group">
+              <button class="btn-group-item btn-win" data-sec="10">10 giây</button>
+              <button class="btn-group-item btn-win active" data-sec="30">30 giây</button>
+              <button class="btn-group-item btn-win" data-sec="60">60 giây</button>
+              <button class="btn-group-item btn-win" data-sec="300">300 giây (5p)</button>
+            </div>
+          </div>
+
+          <!-- Đơn vị góc -->
+          <div class="toolbar-group">
+            <span class="toolbar-label">Đơn vị góc:</span>
+            <div class="btn-group">
+              <button class="btn-group-item btn-unit active" data-unit="deg">Độ (°)</button>
+              <button class="btn-group-item btn-unit" data-unit="rad">Radian (rad)</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Lưới các đồ thị lớn (Mặc định 2 đồ thị/hàng desktop, 1 đồ thị/hàng mobile) -->
+        <div class="charts-grid">
+
+          <!-- 1. Cân bằng: Góc thực theta & Góc đặt theta_ref -->
+          <div id="card_canvasTheta" class="chart-card">
+            <div class="chart-header">
+              <div class="chart-title">Góc thực θ & Góc đặt θ_ref</div>
+              <div class="chart-subtitle">Cùng trục góc · Đơn vị theo cài đặt</div>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="canvasTheta"></canvas>
+            </div>
+          </div>
+
+          <!-- 2. Vận tốc góc omega -->
+          <div id="card_canvasOmega" class="chart-card">
+            <div class="chart-header">
+              <div class="chart-title">Vận tốc góc nghiêng ω</div>
+              <div class="chart-subtitle">Ô riêng biệt · rad/s hoặc °/s</div>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="canvasOmega"></canvas>
+            </div>
+          </div>
+
+          <!-- 3. Vị trí x & x_ref -->
+          <div id="card_canvasPosition" class="chart-card">
+            <div class="chart-header">
+              <div class="chart-title">Vị trí x & Vị trí đặt x_ref</div>
+              <div class="chart-subtitle">Cùng trục vị trí mét (m)</div>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="canvasPosition"></canvas>
+            </div>
+          </div>
+
+          <!-- 4. Vận tốc vx & tốc độ 2 bánh -->
+          <div id="card_canvasSpeed" class="chart-card">
+            <div class="chart-header">
+              <div class="chart-title">Vận tốc xe vx & Tốc độ hai bánh</div>
+              <div class="chart-subtitle">Đơn vị mét/giây (m/s)</div>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="canvasSpeed"></canvas>
+            </div>
+          </div>
+
+          <!-- 5. Sai số ex (m) & etheta (rad/°): Tách 2 trục y riêng biệt -->
+          <div id="card_canvasErrors" class="chart-card">
+            <div class="chart-header">
+              <div class="chart-title">Sai số vị trí ex & Sai số góc eθ</div>
+              <div class="chart-subtitle">Trục trái: ex (m) · Trục phải: eθ (rad hoặc °)</div>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="canvasErrors"></canvas>
+            </div>
+          </div>
+
+          <!-- 6. Lệnh điện áp v_cmd (raw / limited) -->
+          <div id="card_canvasVoltage" class="chart-card">
+            <div class="chart-header">
+              <div class="chart-title">Lệnh điện áp v_cmd (raw / limited)</div>
+              <div class="chart-subtitle">Giới hạn bão hòa ±12 V</div>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="canvasVoltage"></canvas>
+            </div>
+          </div>
+
+          <!-- 7. Duty PWM Trái / Phải & Cờ bão hòa -->
+          <div id="card_canvasDuty" class="chart-card">
+            <div class="chart-header">
+              <div class="chart-title">Duty PWM Trái / Phải & Đánh dấu bão hòa</div>
+              <div class="chart-subtitle">TIM4 PWM 20kHz · Đánh dấu điểm bão hòa / cảnh báo ngã</div>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="canvasDuty"></canvas>
+            </div>
+          </div>
+
+          <!-- 8. Gia tốc 3 trục -->
+          <div id="card_canvasAccel" class="chart-card">
+            <div class="chart-header">
+              <div class="chart-title">Gia tốc 3 trục (ICM-20948)</div>
+              <div class="chart-subtitle">Trục X, Y, Z · Đơn vị g</div>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="canvasAccel"></canvas>
+            </div>
+          </div>
+
+          <!-- 9. Gyro 3 trục -->
+          <div id="card_canvasGyro" class="chart-card">
+            <div class="chart-header">
+              <div class="chart-title">Con quay hồi chuyển Gyro 3 trục</div>
+              <div class="chart-subtitle">Trục X, Y, Z · Đơn vị °/s (DPS)</div>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="canvasGyro"></canvas>
+            </div>
+          </div>
+
+          <!-- 10. Delta xung Encoder -->
+          <div id="card_canvasEnc" class="chart-card">
+            <div class="chart-header">
+              <div class="chart-title">Độ tăng xung Encoder (Delta)</div>
+              <div class="chart-subtitle">Hiệu số đếm qua mỗi mẫu lấy tin (count/mẫu)</div>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="canvasEnc"></canvas>
+            </div>
+          </div>
+
+          <!-- 11. Số đếm Encoder tích lũy (Count) -->
+          <div id="card_canvasEncCount" class="chart-card">
+            <div class="chart-header">
+              <div class="chart-title">Số đếm Encoder tích lũy (Count)</div>
+              <div class="chart-subtitle">Encoder Trái (TIM2) & Phải (TIM3) · An toàn 64-bit</div>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="canvasEncCount"></canvas>
+            </div>
+          </div>
+
+          <!-- 12. Tuổi mẫu IMU & Lỗi SPI: Tách 2 trục y riêng biệt -->
+          <div id="card_canvasHealth" class="chart-card">
+            <div class="chart-header">
+              <div class="chart-title">Tuổi mẫu IMU & Lỗi SPI</div>
+              <div class="chart-subtitle">Trục trái: Thời gian (ms) · Trục phải: Số lỗi SPI (đếm)</div>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="canvasHealth"></canvas>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ================= TAB 3: CẤU HÌNH & THAM SỐ ================= -->
+      <section id="tabConfig" class="tab-pane" role="tabpanel">
+        <div class="alert-banner warning">
+          <div>
+            <strong>Lưu ý về nguồn thông số:</strong> Các hệ số gain (2, 2, 0.087 và 5, 0.4, 12) được ghi lại theo tài liệu hồ sơ bàn giao và <strong>CHƯA được đối chiếu trực tiếp với file FIS</strong>.<br>
+            <em>Cấu hình được lưu trữ an toàn trên PC (localStorage) và KHÔNG gửi lệnh can thiệp motor xuống vi điều khiển STM32.</em>
+          </div>
+        </div>
+
+        <div class="config-layout">
+
+          <!-- Khối 1: Tham chiếu & Thử bàn -->
+          <div class="config-box">
+            <div class="config-box-title">Tham chiếu & Thử nghiệm</div>
+            <div class="form-group">
+              <label class="form-label">Vị trí đặt mong muốn (x_ref):</label>
+              <div class="form-control-row">
+                <input id="cfg_x_ref" type="number" step="0.01" class="input-text">
+                <span class="input-unit">m</span>
+              </div>
+              <div class="form-hint">Mục tiêu vị trí xe tịnh tiến</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Góc đặt thử bàn (θ_ref_bench):</label>
+              <div class="form-control-row">
+                <input id="cfg_theta_ref_bench" type="number" step="0.1" class="input-text">
+                <span class="input-unit">độ</span>
+              </div>
+              <div class="form-hint">Chỉ áp dụng cho chế độ Demo / Nhập tay</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Điện áp nguồn danh định (vbus_assumed):</label>
+              <div class="form-control-row">
+                <input id="cfg_vbus_assumed" type="number" step="0.1" class="input-text">
+                <span class="input-unit">V</span>
+              </div>
+              <div class="form-hint">Pin Li-ion 3S (Nhãn Giả định, chưa có ADC trên STM32)</div>
+            </div>
+          </div>
+
+          <!-- Khối 2: Cơ khí & Encoder -->
+          <div class="config-box">
+            <div class="config-box-title">Cơ khí & Encoder bánh xe</div>
+            <div class="form-group">
+              <label class="form-label">Bán kính bánh xe Trái (R_L):</label>
+              <div class="form-control-row">
+                <input id="cfg_wheel_radius_l" type="number" step="0.0001" class="input-text">
+                <span class="input-unit">m</span>
+              </div>
+              <div class="form-hint">Yêu cầu > 0. Mặc định 0.0325 m (đường kính 65 mm)</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Bán kính bánh xe Phải (R_R):</label>
+              <div class="form-control-row">
+                <input id="cfg_wheel_radius_r" type="number" step="0.0001" class="input-text">
+                <span class="input-unit">m</span>
+              </div>
+              <div class="form-hint">Yêu cầu > 0</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Số xung x4 trên 1 vòng trục ra (Trái):</label>
+              <div class="form-control-row">
+                <input id="cfg_enc_cpr_l" type="number" step="1" class="input-text">
+                <span class="input-unit">xung</span>
+              </div>
+              <div class="form-hint">Số nguyên > 0 (JGB37-520 qua chế độ TI12 x4)</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Số xung x4 trên 1 vòng trục ra (Phải):</label>
+              <div class="form-control-row">
+                <input id="cfg_enc_cpr_r" type="number" step="1" class="input-text">
+                <span class="input-unit">xung</span>
+              </div>
+              <div class="form-hint">Số nguyên > 0</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Dấu Encoder Trái / Phải:</label>
+              <div class="form-control-row">
+                <input id="cfg_enc_sign_l" type="number" step="1" min="-1" max="1" class="input-text" style="max-width: 80px;">
+                <span class="input-unit">Trái (±1)</span>
+                <input id="cfg_enc_sign_r" type="number" step="1" min="-1" max="1" class="input-text" style="max-width: 80px;">
+                <span class="input-unit">Phải (±1)</span>
+              </div>
+              <div class="form-hint">Chỉ nhận +1 hoặc -1 (tiến cả 2 encoder tăng dương)</div>
+            </div>
+          </div>
+
+          <!-- Khối 3: IMU & Bộ lọc bổ sung -->
+          <div class="config-box">
+            <div class="config-box-title">Cảm biến IMU & Ước lượng góc</div>
+            <div class="form-group">
+              <label class="form-label">Gyro Bias trục nghiêng (Y):</label>
+              <div class="form-control-row">
+                <input id="cfg_gyro_bias_y" type="number" step="0.01" class="input-text">
+                <span class="input-unit">°/s</span>
+              </div>
+              <div class="form-hint">Đo độ lệch khi xe đứng yên tĩnh</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Góc Zero tư thế thẳng đứng (θ_zero):</label>
+              <div class="form-control-row">
+                <input id="cfg_theta_zero" type="number" step="0.01" class="input-text">
+                <span class="input-unit">độ</span>
+              </div>
+              <div class="form-hint">Góc bù cơ khí khi thân xe cân bằng</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Hệ số lọc bổ sung (Alpha):</label>
+              <div class="form-control-row">
+                <input id="cfg_complementary_alpha" type="number" step="0.005" min="0" max="1" class="input-text">
+                <span class="input-unit">[0..1]</span>
+              </div>
+              <div class="form-hint">Yêu cầu trong [0, 1]. Mặc định 0.98</div>
+            </div>
+          </div>
+
+          <!-- Khối 4: Gain Vòng Vị trí -->
+          <div class="config-box">
+            <div class="config-box-title">Vòng Vị trí (Vòng Ngoài - Hồ sơ)</div>
+            <div class="form-group">
+              <label class="form-label">Gain sai số vị trí (Kp_pos):</label>
+              <div class="form-control-row">
+                <input id="cfg_pos_kp" type="number" step="0.1" class="input-text">
+                <span class="input-unit">hệ số</span>
+              </div>
+              <div class="form-hint">Hồ sơ: 2.0</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Gain đạo hàm vận tốc (Kd_pos):</label>
+              <div class="form-control-row">
+                <input id="cfg_pos_kd" type="number" step="0.1" class="input-text">
+                <span class="input-unit">hệ số</span>
+              </div>
+              <div class="form-hint">Hồ sơ: 2.0</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Gain đầu ra góc đặt (Kout_pos):</label>
+              <div class="form-control-row">
+                <input id="cfg_pos_kout" type="number" step="0.001" class="input-text">
+                <span class="input-unit">rad</span>
+              </div>
+              <div class="form-hint">Hồ sơ: 0.087 rad (~5°)</div>
+            </div>
+          </div>
+
+          <!-- Khối 5: Gain Vòng Cân bằng -->
+          <div class="config-box">
+            <div class="config-box-title">Vòng Cân bằng (Vòng Trong - Hồ sơ)</div>
+            <div class="form-group">
+              <label class="form-label">Gain sai số góc (Kp_bal):</label>
+              <div class="form-control-row">
+                <input id="cfg_bal_kp" type="number" step="0.1" class="input-text">
+                <span class="input-unit">hệ số</span>
+              </div>
+              <div class="form-hint">Hồ sơ: 5.0</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Gain vận tốc góc (Kd_bal):</label>
+              <div class="form-control-row">
+                <input id="cfg_bal_kd" type="number" step="0.05" class="input-text">
+                <span class="input-unit">hệ số</span>
+              </div>
+              <div class="form-hint">Hồ sơ: 0.4</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Gain đầu ra điện áp (Kout_bal):</label>
+              <div class="form-control-row">
+                <input id="cfg_bal_kout" type="number" step="0.5" class="input-text">
+                <span class="input-unit">V</span>
+              </div>
+              <div class="form-hint">Hồ sơ: 12.0 V</div>
+            </div>
+          </div>
+
+          <!-- Khối 6: Giới hạn an toàn & Bão hòa -->
+          <div class="config-box">
+            <div class="config-box-title">Giới hạn An toàn & Bão hòa</div>
+            <div class="form-group">
+              <label class="form-label">Giới hạn đầu vào chuẩn hóa Fuzzy:</label>
+              <div class="form-control-row">
+                <input id="cfg_norm_input_limit" type="number" step="0.1" class="input-text">
+                <span class="input-unit">±1.0</span>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Giới hạn góc đặt θ_ref tối đa:</label>
+              <div class="form-control-row">
+                <input id="cfg_theta_ref_limit_rad" type="number" step="0.001" class="input-text">
+                <span class="input-unit">rad</span>
+              </div>
+              <div class="form-hint">0.087 rad tương đương ±5.0°</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Giới hạn điện áp lệnh V_a tối đa:</label>
+              <div class="form-control-row">
+                <input id="cfg_v_cmd_limit_v" type="number" step="0.5" class="input-text">
+                <span class="input-unit">V</span>
+              </div>
+              <div class="form-hint">Mặc định ±12.0 V</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Giới hạn duty an toàn khi thử bàn:</label>
+              <div class="form-control-row">
+                <input id="cfg_duty_test_limit_pct" type="number" step="1" min="0" max="100" class="input-text">
+                <span class="input-unit">%</span>
+              </div>
+              <div class="form-hint">Yêu cầu trong [0, 100]. Mặc định 25%</div>
+            </div>
+          </div>
+
+          <div class="config-footer">
+            <button id="btnResetConfig" class="btn-secondary">
+              Khôi phục mặc định
+            </button>
+            <button id="btnSaveConfig" class="btn-primary">
+              Lưu cấu hình vào máy tính
+            </button>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ================= TAB 4: MẪU THỬ & NHẬP TAY ================= -->
+      <section id="tabManual" class="tab-pane" role="tabpanel">
+        <div class="alert-banner info">
+          <div>
+            <strong>Chế độ Thử nghiệm & Nhập tay:</strong> Kiểm tra phản ứng thẻ đo và đồ thị bằng cách phát một mẫu tức thời, chạy kịch bản thử nghiệm hoặc gửi chuỗi JSON thô.
+          </div>
+        </div>
+
+        <div class="manual-grid">
+
+          <!-- Nhập mẫu đơn lẻ -->
+          <div class="config-box">
+            <div class="config-box-title">Nhập một mẫu đo tức thời</div>
+
+            <div class="form-group">
+              <label class="form-label">Góc nghiêng θ (rad) & θ_ref (rad):</label>
+              <div class="form-control-row">
+                <input id="manual_theta" type="number" step="0.005" value="0.035" class="input-text" placeholder="theta (rad)">
+                <input id="manual_theta_ref" type="number" step="0.005" value="0.0" class="input-text" placeholder="theta_ref">
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Vận tốc góc ω (rad/s) & Vận tốc xe vx (m/s):</label>
+              <div class="form-control-row">
+                <input id="manual_omega" type="number" step="0.01" value="-0.08" class="input-text" placeholder="omega">
+                <input id="manual_vx" type="number" step="0.01" value="0.05" class="input-text" placeholder="vx">
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Vị trí x (m) & Vị trí đặt x_ref (m):</label>
+              <div class="form-control-row">
+                <input id="manual_x" type="number" step="0.01" value="0.02" class="input-text" placeholder="x">
+                <input id="manual_x_ref" type="number" step="0.01" value="0.0" class="input-text" placeholder="x_ref">
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Lệnh điện áp v_cmd (V) & Duty (%):</label>
+              <div class="form-control-row">
+                <input id="manual_v_cmd" type="number" step="0.1" value="-2.8" class="input-text" placeholder="v_cmd">
+                <input id="manual_duty_l" type="number" step="1" value="20" class="input-text" placeholder="Duty L">
+                <input id="manual_duty_r" type="number" step="1" value="20" class="input-text" placeholder="Duty R">
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Chiều động cơ & Trạng thái IMU:</label>
+              <div class="form-control-row">
+                <select id="manual_dir_l" class="input-text">
+                  <option value="forward">Tiến (forward)</option>
+                  <option value="reverse">Lùi (reverse)</option>
+                  <option value="brake">Hãm (brake)</option>
+                </select>
+                <select id="manual_dir_r" class="input-text">
+                  <option value="forward">Tiến (forward)</option>
+                  <option value="reverse">Lùi (reverse)</option>
+                  <option value="brake">Hãm (brake)</option>
+                </select>
+                <select id="manual_imu_status" class="input-text">
+                  <option value="READY">READY</option>
+                  <option value="SPI_ERROR">SPI_ERROR</option>
+                  <option value="WRONG_ID">WRONG_ID</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Số đếm Encoder Trái / Phải (Chuỗi 64-bit):</label>
+              <div class="form-control-row">
+                <input id="manual_enc_l" type="text" value="9007199254740993" class="input-text" placeholder="enc_l_count">
+                <input id="manual_enc_r" type="text" value="9007199254740993" class="input-text" placeholder="enc_r_count">
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Trạng thái xe & Mã lỗi:</label>
+              <div class="form-control-row">
+                <select id="manual_run_state" class="input-text">
+                  <option value="MANUAL_TEST">MANUAL_TEST</option>
+                  <option value="IDLE">IDLE</option>
+                  <option value="RUNNING">RUNNING</option>
+                  <option value="FALLEN">FALLEN</option>
+                </select>
+                <input id="manual_fault_code" type="text" value="" class="input-text" placeholder="Mã lỗi (nếu có)">
+              </div>
+            </div>
+
+            <button id="btnInjectManualSample" class="btn-primary" style="width: 100%; margin-top: 10px;">
+              Phát mẫu này ngay (Cập nhật Thẻ & Đồ thị)
+            </button>
+          </div>
+
+          <!-- Các kịch bản có sẵn & JSON thô -->
+          <div style="display: flex; flex-direction: column; gap: 20px;">
+
+            <div class="config-box">
+              <div class="config-box-title">Kịch bản thử nghiệm tự động</div>
+              <div class="scenario-list">
+
+                <div class="scenario-card">
+                  <div class="scenario-info">
+                    <h4>Dao động góc tắt dần</h4>
+                    <p>Mô phỏng góc θ lệch 4.5° và ổn định dần về 0° trong 2 giây.</p>
+                  </div>
+                  <button class="btn-action btn-run-scenario" data-scenario="damped_osc">Chạy</button>
+                </div>
+
+                <div class="scenario-card">
+                  <div class="scenario-info">
+                    <h4>Bước đặt vị trí x_ref = 0.15 m</h4>
+                    <p>Thử nghiệm phản ứng vòng vị trí và tạo góc nghiêng θ_ref bù.</p>
+                  </div>
+                  <button class="btn-action btn-run-scenario" data-scenario="step_x">Chạy</button>
+                </div>
+
+                <div class="scenario-card">
+                  <div class="scenario-info">
+                    <h4>Bão hòa điện áp & Duty PWM</h4>
+                    <p>Lệnh vượt 12V kích hoạt cờ bal_sat và duty_sat, đánh dấu trên đồ thị.</p>
+                  </div>
+                  <button class="btn-action btn-run-scenario" data-scenario="voltage_sat">Chạy</button>
+                </div>
+
+                <div class="scenario-card">
+                  <div class="scenario-info">
+                    <h4>Giả lập rơi xe (Góc > 35°)</h4>
+                    <p>Chuyển run_state sang FALLEN, ngắt motor duty về 0% và báo lỗi.</p>
+                  </div>
+                  <button class="btn-action btn-run-scenario" data-scenario="fall_detect">Chạy</button>
+                </div>
+
+              </div>
+            </div>
+
+            <!-- Dán chuỗi JSON thô -->
+            <div class="config-box">
+              <div class="config-box-title">Kiểm tra chuỗi JSON thô</div>
+              <div class="form-group">
+                <label class="form-label">Dán dòng JSON từ serial hoặc log:</label>
+                <textarea id="txtRawJson" class="input-text" style="width: 100%; height: 90px;" placeholder='{"t_ms":1050,"seq":21,"theta":0.02,"omega":-0.03,"v_cmd":-1.5,"duty_l":12,"duty_r":12,"run_state":"RUN"}'></textarea>
+              </div>
+              <button id="btnSendRawJson" class="btn-secondary" style="width: 100%;">
+                Gửi chuỗi JSON này lên Dashboard
+              </button>
+            </div>
+
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ================= TAB 5: KẾT NỐI SERIAL & NHẬT KÝ ================= -->
+      <section id="tabConn" class="tab-pane" role="tabpanel">
+        <div class="conn-grid">
+
+          <!-- Cột trái: Quản lý Cổng Serial -->
+          <div class="config-box">
+            <div class="config-box-title">Cổng truyền thông Serial STM32</div>
+
+            <div class="form-group">
+              <label class="form-label">Cổng COM khả dụng:</label>
+              <div class="form-control-row">
+                <select id="selectComPort" class="input-text">
+                  <option value="">Đang quét cổng...</option>
+                </select>
+                <button id="btnScanPorts" class="btn-secondary" title="Quét lại cổng COM">
+                  Quét
+                </button>
+              </div>
+              <div class="form-hint">Hỗ trợ USB-UART 3.3V (USART2 PA2/PA3) hoặc USB CDC sau này</div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Tốc độ Baud (Baudrate):</label>
+              <select id="selectBaudRate" class="input-text">
+                <option value="115200" selected>115200 bps (Khuyến nghị USART2)</option>
+                <option value="921600">921600 bps (Tốc độ cao)</option>
+                <option value="460800">460800 bps</option>
+                <option value="230400">230400 bps</option>
+                <option value="57600">57600 bps</option>
+                <option value="9600">9600 bps</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text-secondary);">
+                <input id="chkAutoReconnect" type="checkbox" checked>
+                <span>Tự động kết nối lại khi cắm lại cáp USB</span>
+              </label>
+            </div>
+
+            <div style="display: flex; gap: 10px; margin-top: 15px;">
+              <button id="btnConnectSerial" class="btn-success" style="flex: 1;">
+                Kết nối Serial
+              </button>
+              <button id="btnDisconnectSerial" class="btn-danger" style="flex: 1;">
+                Ngắt kết nối
+              </button>
+            </div>
+
+            <!-- Trạng thái kết nối chi tiết & Mã lỗi vi điều khiển -->
+            <div style="margin-top: 20px; padding-top: 15px; border-top: 1px solid var(--border-color);">
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-weight: 600; color: var(--text-secondary);">Trạng thái kết nối:</span>
+                <span id="serialConnBadge" class="status-pill disconnected">CHƯA KẾT NỐI</span>
+              </div>
+
+              <table class="stats-table">
+                <tr>
+                  <th>Số gói đã nhận:</th>
+                  <td id="stat_rx_count">0</td>
+                </tr>
+                <tr>
+                  <th>Số gói bị mất (nhảy seq):</th>
+                  <td id="stat_lost_count">0</td>
+                </tr>
+                <tr>
+                  <th>Số gói lỗi định dạng JSON:</th>
+                  <td id="stat_corrupt_count">0</td>
+                </tr>
+                <tr>
+                  <th>Số thứ tự gói gần nhất (seq):</th>
+                  <td id="stat_seq">—</td>
+                </tr>
+                <tr>
+                  <th>Thời gian MCU (t_ms):</th>
+                  <td id="stat_t_ms">—</td>
+                </tr>
+                <tr>
+                  <th>Giờ PC (host_time):</th>
+                  <td id="stat_host_time">—</td>
+                </tr>
+                <tr>
+                  <th>Độ tuổi mẫu cuối:</th>
+                  <td id="stat_age_ms">—</td>
+                </tr>
+                <tr>
+                  <th>Trạng thái xe hiện tại:</th>
+                  <td id="stat_run_state">—</td>
+                </tr>
+                <tr>
+                  <th>Mã lỗi vi điều khiển:</th>
+                  <td id="stat_fault_code">—</td>
+                </tr>
+              </table>
+            </div>
+          </div>
+
+          <!-- Cột phải: Ghi log, Xuất CSV, Phát lại & Terminal -->
+          <div style="display: flex; flex-direction: column; gap: 20px;">
+
+            <!-- Ghi & Xuất CSV -->
+            <div class="config-box">
+              <div class="config-box-title">Ghi & Xuất dữ liệu CSV</div>
+              <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">
+                Ghi lại dữ liệu thời gian thực có header chuẩn và đầy đủ đơn vị để phân tích bằng MATLAB / Python / Excel.
+              </p>
+
+              <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 15px;">
+                <button id="btnStartLog" class="btn-primary">
+                  Bắt đầu ghi Log
+                </button>
+                <button id="btnStopLog" class="btn-danger" style="display: none;">
+                  Dừng ghi Log
+                </button>
+                <span id="logStatusBadge" class="status-pill">Sẵn sàng ghi</span>
+                <button id="btnExportCSV" class="btn-secondary" style="margin-left: auto;">
+                  Tải file CSV
+                </button>
+              </div>
+
+              <!-- Phát lại CSV -->
+              <div style="padding-top: 15px; border-top: 1px solid var(--border-color);">
+                <label class="form-label">Phát lại (Replay) từ tệp CSV đã ghi:</label>
+                <div class="form-control-row" style="margin-bottom: 8px;">
+                  <input id="inputCsvFile" type="file" accept=".csv" class="input-text">
+                  <select id="selectReplaySpeed" class="input-text" style="max-width: 100px;">
+                    <option value="0.5">0.5x</option>
+                    <option value="1.0" selected>1.0x (thực)</option>
+                    <option value="2.0">2.0x</option>
+                    <option value="5.0">5.0x</option>
+                  </select>
+                </div>
+                <div id="csvFileInfo" class="form-hint" style="margin-bottom: 8px;">Chưa nạp file CSV</div>
+
+                <!-- Thanh tiến độ Replay -->
+                <div class="replay-progress-bar">
+                  <div id="replayProgressFill" class="replay-progress-fill"></div>
+                </div>
+                <div id="replayProgressText" style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); text-align: right;">0%</div>
+
+                <div style="display: flex; gap: 8px; margin-top: 8px;">
+                  <button id="btnStartReplay" class="btn-success" disabled>Phát lại</button>
+                  <button id="btnPauseReplay" class="btn-secondary">Tạm dừng</button>
+                  <button id="btnStopReplay" class="btn-secondary">Dừng</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Khung xem Log hệ thống (Terminal) -->
+            <div class="config-box" style="flex: 1; display: flex; flex-direction: column;">
+              <div class="config-box-title">Nhật ký truyền thông & Cảnh báo</div>
+              <div id="logTerminal" class="log-terminal" style="flex: 1;">
+                <div class="log-entry info">[00:00:00] Giao diện khởi động sẵn sàng trên 127.0.0.1</div>
+                <div class="log-entry info">[00:00:00] Máy chủ chỉ bind vào địa chỉ 127.0.0.1 (Bảo mật cục bộ)</div>
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+      </section>
+
+    </main>
+
+  </div>
+
+  <!-- Nạp các module JavaScript -->
+  <script src="js/config.js"></script>
+  <script src="js/csv_manager.js"></script>
+  <script src="js/demo_generator.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

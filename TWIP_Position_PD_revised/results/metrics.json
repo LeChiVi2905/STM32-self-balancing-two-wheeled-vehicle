@@ -1,0 +1,169 @@
+{
+  "plant": {
+    "M": 0.65,
+    "Mw": 0.15,
+    "R": 0.0325,
+    "l": 0.1,
+    "Ip": 0.003,
+    "Ra": 6.0,
+    "Kt": 0.01,
+    "Kb": 0.01,
+    "N": 20.0,
+    "eta": 0.75,
+    "g": 9.81,
+    "bx": 0.04,
+    "btheta": 0.003
+  },
+  "sample_s": 0.005,
+  "position_s": 0.02,
+  "duty_limit": 0.25,
+  "cases": {
+    "tilt_4deg": {
+      "angle": 4.0,
+      "move": 0.0,
+      "duration": 12.0,
+      "gyro_noise": 0.2,
+      "accel_noise": 0.04
+    },
+    "tilt_minus_4deg": {
+      "angle": -4.0,
+      "move": 0.0,
+      "duration": 12.0,
+      "gyro_noise": 0.2,
+      "accel_noise": 0.04
+    },
+    "move_200mm": {
+      "angle": 0.0,
+      "move": 0.2,
+      "duration": 15.0,
+      "gyro_noise": 0.2,
+      "accel_noise": 0.04
+    },
+    "hold_with_noise": {
+      "angle": 0.0,
+      "move": 0.0,
+      "duration": 12.0,
+      "gyro_noise": 0.35,
+      "accel_noise": 0.07
+    },
+    "tilt_weak_motor": {
+      "angle": 4.0,
+      "move": 0.0,
+      "duration": 12.0,
+      "gyro_noise": 0.2,
+      "accel_noise": 0.04,
+      "motor_scale": 0.7,
+      "deadband": 0.03
+    }
+  },
+  "metrics": {
+    "original": {
+      "time_constants_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "outcomes": {
+        "tilt_4deg": {
+          "fallen": false,
+          "peak_angle_deg": 4.0,
+          "final_position_mm": -0.12,
+          "settling_s": 0.11,
+          "duty_variation_pct_points": 955.54,
+          "max_duty_step_pct_points": 7.119,
+          "rms_duty_step_pct_points": 0.544
+        },
+        "tilt_minus_4deg": {
+          "fallen": false,
+          "peak_angle_deg": 4.0,
+          "final_position_mm": -0.34,
+          "settling_s": 0.11,
+          "duty_variation_pct_points": 954.33,
+          "max_duty_step_pct_points": 7.279,
+          "rms_duty_step_pct_points": 0.544
+        },
+        "move_200mm": {
+          "fallen": false,
+          "peak_angle_deg": 0.832,
+          "final_position_mm": 200.26,
+          "settling_s": 8.305,
+          "duty_variation_pct_points": 1154.2,
+          "max_duty_step_pct_points": 1.792,
+          "rms_duty_step_pct_points": 0.5
+        },
+        "hold_with_noise": {
+          "fallen": false,
+          "peak_angle_deg": 0.079,
+          "final_position_mm": -0.71,
+          "settling_s": 0.0,
+          "duty_variation_pct_points": 1684.9,
+          "max_duty_step_pct_points": 3.168,
+          "rms_duty_step_pct_points": 0.892
+        },
+        "tilt_weak_motor": {
+          "fallen": false,
+          "peak_angle_deg": 4.0,
+          "final_position_mm": -113.39,
+          "settling_s": null,
+          "duty_variation_pct_points": 844.24,
+          "max_duty_step_pct_points": 8.553,
+          "rms_duty_step_pct_points": 0.498
+        }
+      }
+    },
+    "smoothed": {
+      "time_constants_s": [
+        0.02,
+        0.01,
+        0.01
+      ],
+      "outcomes": {
+        "tilt_4deg": {
+          "fallen": false,
+          "peak_angle_deg": 4.0,
+          "final_position_mm": -0.03,
+          "settling_s": 0.125,
+          "duty_variation_pct_points": 149.95,
+          "max_duty_step_pct_points": 5.556,
+          "rms_duty_step_pct_points": 0.224
+        },
+        "tilt_minus_4deg": {
+          "fallen": false,
+          "peak_angle_deg": 4.0,
+          "final_position_mm": -0.28,
+          "settling_s": 0.125,
+          "duty_variation_pct_points": 158.55,
+          "max_duty_step_pct_points": 5.556,
+          "rms_duty_step_pct_points": 0.226
+        },
+        "move_200mm": {
+          "fallen": false,
+          "peak_angle_deg": 0.861,
+          "final_position_mm": 200.44,
+          "settling_s": 8.2,
+          "duty_variation_pct_points": 125.25,
+          "max_duty_step_pct_points": 0.168,
+          "rms_duty_step_pct_points": 0.053
+        },
+        "hold_with_noise": {
+          "fallen": false,
+          "peak_angle_deg": 0.08,
+          "final_position_mm": -0.63,
+          "settling_s": 0.0,
+          "duty_variation_pct_points": 144.31,
+          "max_duty_step_pct_points": 0.273,
+          "rms_duty_step_pct_points": 0.076
+        },
+        "tilt_weak_motor": {
+          "fallen": false,
+          "peak_angle_deg": 4.0,
+          "final_position_mm": -98.85,
+          "settling_s": null,
+          "duty_variation_pct_points": 185.3,
+          "max_duty_step_pct_points": 5.556,
+          "rms_duty_step_pct_points": 0.211
+        }
+      }
+    }
+  }
+}
